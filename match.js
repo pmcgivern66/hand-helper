@@ -64,34 +64,45 @@ export function loadCard(card) {
 }
 
 // How a rack fills one exact hand. Real tiles go to pairs and singles first, because jokers can't.
-export function fill(exact, rack) {
+// sets: what the player has called, as { t: tile, n: size, j: jokers in it }. A called set is locked, so it has to be one whole
+// group of the hand, the same size. If it isn't, the hand can't be made any more and this returns null.
+export function fill(exact, rack, sets = []) {
+  const called = exact.map(() => null);
+  for (const s of sets) { const i = exact.findIndex(([t, n], i) => !called[i] && t === s.t && n === s.n); if (i < 0) return null; called[i] = s; }
   const have = {}; for (const t of rack) if (t) have[t] = (have[t] || 0) + 1;
   let jokers = have.J || 0; const got = exact.map(() => 0), jok = exact.map(() => 0);
-  const order = exact.map((_, i) => i).sort((i, j) => (exact[i][1] > 2) - (exact[j][1] > 2) || i - j);
+  const order = exact.map((_, i) => i).filter(i => !called[i]).sort((i, j) => (exact[i][1] > 2) - (exact[j][1] > 2) || i - j);
   for (const i of order) { const [t, n] = exact[i], k = Math.min(n, have[t] || 0); got[i] = k; have[t] = (have[t] || 0) - k; }
   // Jokers finish the groups closest to done first, so what is shown reads sensibly. The total is the same either way.
   for (const i of order.filter(i => exact[i][1] > 2).sort((i, j) => (exact[i][1] - got[i]) - (exact[j][1] - got[j]))) { const k = Math.min(jokers, exact[i][1] - got[i]); jok[i] = k; jokers -= k; }
+  called.forEach((s, i) => { if (s) { got[i] = s.n - s.j; jok[i] = s.j; } });
   const natural = got.reduce((a, b) => a + b, 0), used = jok.reduce((a, b) => a + b, 0);
   const hard = exact.reduce((s, [, n], i) => s + (n < 3 ? got[i] : 0), 0);            // tiles held that a joker could never replace
   const started = exact.filter((_, i) => got[i] > 0).length;                          // groups with at least one real tile in them
   const stuck = exact.reduce((s, [, n], i) => s + (n < 3 ? n - got[i] : 0), 0);       // tiles still needed that a joker can't replace
-  return { score: natural + used, natural, jokers: used, hard, stuck, started, got, jok };
+  const ready = exact.filter(([, n], i) => n > 2 && got[i] + jok[i] >= n - 1).length;   // big groups done, or one discard away
+  const pairs = exact.filter(([, n], i) => n === 2 && got[i] === 2).length;           // finished pairs
+  return { score: natural + used, natural, jokers: used, hard, stuck, started, ready, pairs, got, jok, called };
 }
 
-// How close a hand really is: the tiles it has, less half a tile for each one it still needs that a joker can't replace, and
-// half a tile if it is concealed, since discards can't be called. The halves are a judgment, set so the order agrees with
-// Real Mah Jongg on every hand compared so far. Ties go to numbers nearer the middle, which fit into more hands.
-const reach = (f, h) => f.score - f.stuck / 2 - (h.closed ? .5 : 0);
-const better = (a, b) => b.reach - a.reach || b.score - a.score || a.edge - b.edge;
+// How close a hand really is: one for each tile it has, less one for each tile it still needs that a joker can't replace. That is
+// how Real Mah Jongg appears to score them: its picks fit it on all ten hands compared on December 22, 2026, and lighter or heavier
+// penalties don't. A concealed hand loses another half, since discards can't be called; that half is our own judgment.
+// Hands that are equally close go by the big groups one discard away, then finished pairs, then tiles held. After that the site
+// seems to have no fixed order, so this leans to the suit there is more of, then to numbers nearer the middle.
+const reach = (f, h) => f.score - f.stuck - (h.closed ? .5 : 0);
+const better = (a, b) => b.reach - a.reach || b.ready - a.ready || b.pairs - a.pairs || b.score - a.score || b.lean - a.lean || a.edge - b.edge;
 const edgeOf = (exact, got) => exact.reduce((s, [t], i) => s + (/^\d/.test(t) ? got[i] * Math.abs(Number(t[0]) - 5) : 0), 0);
+const leanOf = (exact, got, suits) => exact.reduce((s, [t], i) => s + (/^\d/.test(t) ? got[i] * suits[t[1]] : 0), 0);
 // The nearest approaches. Two can come from the same line of the card if they keep different tiles, as on Real Mah Jongg.
 // Each carries tied: how many approaches on the card are exactly as close.
-export function suggest(hands, rack, howMany = 2) {
-  const best = new Map();
+export function suggest(hands, rack, howMany = 2, sets = []) {
+  const best = new Map(), suits = { k: 0, b: 0, d: 0 }; rack.forEach(t => { if (t && /^\d/.test(t)) suits[t[1]]++; });
   hands.forEach((h, order) => {
+    if (sets.length && h.closed) return;   // calling a tile rules out every concealed hand
     for (const exact of h.exact) {
-      const f = fill(exact, rack); if (!f.score) continue;
-      const s = { hand: h, order, exact, ...f, reach: reach(f, h), edge: edgeOf(exact, f.got) };
+      const f = fill(exact, rack, sets); if (!f || !f.score) continue;
+      const s = { hand: h, order, exact, ...f, reach: reach(f, h), edge: edgeOf(exact, f.got), lean: leanOf(exact, f.got, suits) };
       const key = order + '|' + exact.map(([t], i) => f.got[i] ? t + f.got[i] : '').filter(Boolean).sort().join(' '), was = best.get(key);
       if (!was || better(s, was) < 0) best.set(key, s);
     }
@@ -100,8 +111,8 @@ export function suggest(hands, rack, howMany = 2) {
   return all.slice(0, howMany).map(s => ({ ...s, tied: all.filter(o => o.reach === s.reach).length }));
 }
 
-// Which places in the rack a suggestion uses: true = keep
+// Which places in the rack a suggestion uses: true = keep. The rack here is only the tiles that haven't been called.
 export function keepers(s, rack) {
-  const need = {}; s.exact.forEach(([t], i) => { need[t] = (need[t] || 0) + s.got[i]; }); need.J = s.jokers;
+  const need = {}; s.exact.forEach(([t], i) => { if (!s.called[i]) need[t] = (need[t] || 0) + s.got[i]; }); need.J = s.jokers - s.called.reduce((n, c) => n + (c ? c.j : 0), 0);
   return rack.map(t => { if (!t || !need[t]) return false; need[t]--; return true; });
 }

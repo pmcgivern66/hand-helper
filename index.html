@@ -32,6 +32,9 @@ h1{font-size:22px;line-height:1.1;margin:0}#card{font-size:15px;opacity:.9}
 .btn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
 .btn.busy{opacity:.6;pointer-events:none}.btn svg{width:24px;height:24px;flex:none}
 .ghost{min-height:54px;padding:0 16px;border:2px solid #fff9;border-radius:14px;background:none;color:#fff}
+#called{grid-column:1/-1;min-height:48px}.btn:disabled{opacity:.5}
+#rack li{position:relative}#rack li.set::before{content:"";position:absolute;inset:-4px -3px -5px;border:solid #fff;border-width:3px 0}#rack li.s1::before{border-left-width:3px;border-radius:10px 0 0 10px}#rack li.s2::before{border-right-width:3px;border-radius:0 10px 10px 0}#rack li.s1.s2::before{border-radius:10px}
+.tile.pick1{outline:4px solid var(--lit);outline-offset:-1px}.tile:disabled{cursor:default}
 progress{width:100%;height:8px;display:block;margin-bottom:12px;accent-color:var(--lit)}
 </style>
 <section id="mat"><div class="wrap">
@@ -39,7 +42,8 @@ progress{width:100%;height:8px;display:block;margin-bottom:12px;accent-color:var
 <ul id="rack" aria-label="Your tiles"></ul>
 <p id="say" aria-live="polite">Take a photo of your tiles, or tap a space to add one.</p>
 <progress id="load" max="1" value="0" hidden aria-label="Loading the tile scanner"></progress>
-<div class="acts"><label class="btn" id="shoot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6"/></svg><span>Scan my tiles</span><input type="file" accept="image/*" id="photo" aria-label="Scan my tiles"></label><button class="ghost" id="clear">Clear</button></div>
+<div class="acts" id="acts"><label class="btn" id="shoot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6"/></svg><span>Scan my tiles</span><input type="file" accept="image/*" id="photo" aria-label="Scan my tiles"></label><button class="ghost" id="clear">Clear</button><button class="ghost wide" id="called" hidden>Called a set</button></div>
+<div class="acts" id="acts2" hidden><button class="btn" id="done">Done</button><button class="ghost" id="cancel">Cancel</button></div>
 </div></section>
 <style>
 #out{padding:18px 0 40px}
@@ -69,9 +73,9 @@ dialog h2{font-size:20px;margin:0}.dh{display:flex;justify-content:space-between
 .pick .now{outline:3px solid var(--lit);outline-offset:1px}
 .tip{margin:4px 4px 14px;font-size:15px}
 #yes{width:100%;min-height:52px;margin-bottom:14px;border:0;border-radius:14px;background:var(--lit);color:#2b2300}
-#x{border:0;background:#fff2;color:#fff;border-radius:12px;min-height:44px;padding:0 16px}#drop{width:100%;margin-top:4px}
+#x{border:0;background:#fff2;color:#fff;border-radius:12px;min-height:44px;padding:0 16px}#drop,#uncall{width:100%;margin-top:4px}
 </style>
 <dialog id="ed" aria-labelledby="edt"><div class="dh"><h2 id="edt">Which tile is this?</h2><button id="x">Close</button></div>
-<button id="yes" hidden></button><div id="picks"></div><button class="ghost" id="drop">Remove this tile</button></dialog>
+<button id="yes" hidden></button><div id="picks"></div><p class="tip" id="uncallp" hidden>It stays put when you scan again.</p><button class="ghost" id="uncall" hidden>I didn't call this</button><button class="ghost" id="drop">Remove this tile</button></dialog>
 <script type="module" src="app.js"></script>
 </body></html>

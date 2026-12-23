@@ -27,20 +27,28 @@ function art(c) {
 }
 
 /* ---------- State ---------- */
-// rack: 14 places, each null or { c: code, ask: true when the scanner wasn't sure }
+// rack: 14 places, each null or { c: code, ask: true when the scanner wasn't sure, set: a number shared by the tiles of one called set }
 let rack = Array(SPACES).fill(null), show = 0, hands = [], card = null, found = [], editing = 0;
-try { const r = JSON.parse(store.get('rack')); if (Array.isArray(r) && r.length === SPACES) rack = r.map(t => t && ALL_TILES.includes(t.c) ? { c: t.c, ask: !!t.ask } : null); } catch { /* start empty */ }
+try { const r = JSON.parse(store.get('rack')); if (Array.isArray(r) && r.length === SPACES) rack = r.map(t => t && ALL_TILES.includes(t.c) ? { c: t.c, ask: !!t.ask, ...(t.set ? { set: t.set } : {}) } : null); } catch { /* start empty */ }
 const say = t => { $('say').textContent = t; };
 const codes = () => rack.map(t => t && t.c);
+// Called sets sit at the front of the rack and stay there until Clear. What the player hasn't marked, the app doesn't know about, on purpose.
+let choosing = null;   // while marking a called set: the places tapped so far
+const loose = () => rack.map(t => t && !t.set ? t.c : null);
+const setOf = tiles => { const real = tiles.filter(c => c !== 'J'); return tiles.length > 2 && tiles.length < 7 && real.length && real.every(c => c === real[0]) ? { t: real[0], n: tiles.length, j: tiles.length - real.length } : null; };
+const sets = () => [...new Set(rack.map(t => t && t.set).filter(Boolean))].map(id => setOf(rack.filter(t => t && t.set === id).map(t => t.c)));
+const front = () => { const id = t => t && t.set || 99, full = rack.filter(Boolean).sort((a, b) => id(a) - id(b)); rack = Array.from({ length: SPACES }, (_, i) => full[i] || null); };
 
 /* ---------- Drawing ---------- */
 const mini = (c, cls) => `<span class="tile ${cls}" role="img" aria-label="${nameOf(c)}${cls === 'miss' ? ', needed' : ''}">${art(c)}</span>`;
 function draw() {
   const C = codes(), n = C.filter(Boolean).length;
-  found = card && n ? suggest(hands, C, 2) : []; if (show > found.length) show = 0;
-  const lit = show ? keepers(found[show - 1], C) : [];
-  $('rack').innerHTML = rack.map((t, i) => t ? `<li><button class="tile${lit[i] ? ' lit' : ''}${t.ask ? ' ask' : ''}" data-i="${i}" aria-label="${nameOf(t.c)}${t.ask ? ', not sure, tap to check' : ''}${lit[i] ? ', keep' : ''}">${art(t.c)}</button></li>` : `<li><button class="tile none" data-i="${i}" aria-label="Add a tile">+</button></li>`).join('');
-  $('out').hidden = !found.length; $('clear').disabled = !n;
+  found = card && n ? suggest(hands, loose(), 2, sets()) : []; if (show > found.length) show = 0;
+  const kept = show ? keepers(found[show - 1], loose()) : [], lit = rack.map((t, i) => !choosing && show && t && (t.set || kept[i]));
+  const edge = i => rack[i] && rack[i].set ? ` set${i && rack[i - 1] && rack[i - 1].set === rack[i].set && i % 7 ? '' : ' s1'}${rack[i + 1] && rack[i + 1].set === rack[i].set && i % 7 < 6 ? '' : ' s2'}` : '';
+  $('rack').innerHTML = rack.map((t, i) => t ? `<li class="${edge(i)}"><button class="tile${lit[i] ? ' lit' : ''}${t.ask ? ' ask' : ''}${choosing && choosing.has(i) ? ' pick1' : ''}" data-i="${i}"${choosing ? ` aria-pressed="${choosing.has(i)}"${t.set ? ' disabled' : ''}` : ''} aria-label="${nameOf(t.c)}${t.set ? ', called' : ''}${t.ask ? ', not sure, tap to check' : ''}${lit[i] ? ', keep' : ''}">${art(t.c)}</button></li>` : `<li><button class="tile none" data-i="${i}" aria-label="Add a tile"${choosing ? ' disabled' : ''}>+</button></li>`).join('');
+  $('acts').hidden = !!choosing; $('acts2').hidden = !choosing; $('called').hidden = !!choosing || loose().filter(Boolean).length < 3; $('done').disabled = !(choosing && setOf([...choosing].map(i => rack[i].c)));
+  $('out').hidden = !found.length || !!choosing; $('clear').disabled = !n;
   $('bulb').className = show ? 'on' : '';
   $('bulbt').textContent = !show ? 'Suggest a hand' : show < found.length ? `Suggestion ${show}. Tap for another.` : `Suggestion ${show}. Tap to turn off.`; $('bulb').setAttribute('aria-pressed', !!show);
   $('hands').innerHTML = found.filter((_, k) => k === show - 1).map(s => {
@@ -54,9 +62,10 @@ function draw() {
   store.set('rack', JSON.stringify(rack));
 }
 function check() {   // the message under the rack
+  if (choosing) return say(choosing.size > 2 && $('done').disabled ? 'A called set is three or more of the same tile. Jokers count.' : 'Tap the tiles you called, jokers included. Then tap Done.');
   const C = codes().filter(Boolean), ask = rack.filter(t => t && t.ask).length, n = {}; C.forEach(c => { n[c] = (n[c] || 0) + 1; });
   const over = Object.keys(n).find(c => n[c] > (c === 'F' || c === 'J' ? 8 : 4) + (c === 'J' ? 2 : 0));
-  say(!C.length ? 'Take a photo of your tiles, or tap a space to add one.' : over ? `There are ${n[over]} of the ${nameOf(over)}, which is too many. Tap one to fix it.` : ask ? `Check the ${ask === 1 ? 'tile' : `${ask} tiles`} marked with a question mark.` : C.length < 13 ? `${C.length} tile${C.length === 1 ? '' : 's'} so far. Tap a space to add more.` : 'Tap any tile to change it.');
+  say(!C.length ? 'Take a photo of your tiles, or tap a space to add one.' : over ? `There are ${n[over]} of the ${nameOf(over)}, which is too many. Tap one to fix it.` : ask ? `Check the ${ask === 1 ? 'tile' : `${ask} tiles`} marked with a question mark.` : C.length < 13 ? `${C.length} tile${C.length === 1 ? '' : 's'} so far. Tap a space to add more.` : card && !found.length ? 'No hand on the card can use what you called. Tap a called tile if it was marked by mistake.' : 'Tap any tile to change it.');
 }
 const update = () => { draw(); check(); };
 
@@ -64,8 +73,9 @@ const update = () => { draw(); check(); };
 const pickTile = (c, big) => `<${big ? 'div' : 'button class="tile" data-c="' + c + '" aria-label="' + nameOf(c) + '"'}>${big ? `<button class="tile" data-c="${c}" aria-label="${nameOf(c)}">${art(c)}</button><span>${SHORT[c]}</span>` : art(c)}</${big ? 'div' : 'button'}>`;
 $('picks').innerHTML = ['b', 'k', 'd'].map(s => `<div class="pick">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => pickTile(n + s)).join('')}</div>`).join('') + `<div class="pick big">${['N', 'E', 'W', 'S', 'F', 'R', 'G', 'O', 'J'].map(c => pickTile(c, true)).join('')}</div><p class="tip">On the Willow set, the purple lion is Red, the green lion is Green, the blue frame is Soap and the peacock is 1 Bam.</p>`;
 function edit(i) {
+  if (choosing) { if (rack[i] && !rack[i].set) { choosing.has(i) ? choosing.delete(i) : choosing.add(i); update(); $('rack').querySelector(`[data-i="${i}"]`).focus({ preventScroll: true }); } return; }
   editing = i; const t = rack[i]; $('edt').textContent = t ? (t.ask ? 'Check this tile' : 'Change this tile') : 'Add a tile';
-  $('yes').hidden = !(t && t.ask); if (t) $('yes').textContent = `Yes, it's ${nameOf(t.c)}`; $('drop').hidden = !t;
+  $('yes').hidden = !(t && t.ask); if (t) $('yes').textContent = `Yes, it's ${nameOf(t.c)}`; $('drop').hidden = !t || !!t.set; $('uncall').hidden = $('uncallp').hidden = !(t && t.set); $('picks').hidden = !!(t && t.set); if (t && t.set) $('edt').textContent = 'You called this set';
   document.querySelectorAll('#picks .tile').forEach(b => b.classList.toggle('now', !!t && b.dataset.c === t.c)); $('ed').showModal();
 }
 const put = t => { rack[editing] = t; $('ed').close(); update(); };
@@ -73,6 +83,10 @@ $('rack').addEventListener('click', e => { const b = e.target.closest('[data-i]'
 $('picks').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) put({ c: b.dataset.c, ask: false }); });
 $('yes').addEventListener('click', () => put({ ...rack[editing], ask: false })); $('drop').addEventListener('click', () => put(null)); $('x').addEventListener('click', () => $('ed').close());
 $('ed').addEventListener('click', e => { if (e.target === $('ed')) $('ed').close(); });
+$('called').addEventListener('click', () => { choosing = new Set(); settle(); update(); });
+$('cancel').addEventListener('click', () => { choosing = null; update(); });
+$('done').addEventListener('click', () => { const id = Math.max(0, ...rack.map(t => t && t.set || 0)) + 1; choosing.forEach(i => { rack[i] = { c: rack[i].c, ask: false, set: id }; }); choosing = null; show = 0; front(); update(); });
+$('uncall').addEventListener('click', () => { const id = rack[editing].set; rack = rack.map(t => t && t.set === id ? { c: t.c, ask: false } : t); show = 0; front(); $('ed').close(); update(); });
 let undo = null;
 $('clear').addEventListener('click', () => { if (undo) { rack = undo; undo = null; $('clear').textContent = 'Clear'; return update(); } undo = rack; rack = Array(SPACES).fill(null); update(); $('clear').disabled = false; $('clear').textContent = 'Undo'; });
 const settle = () => { undo = null; $('clear').textContent = 'Clear'; };
@@ -139,9 +153,12 @@ async function scan(file) {
     const plain = r.decide(seen.tiles, null).tiles, named = T => T.filter(t => t.code).length, ours = named(seen.tiles) >= named(plain);
     const tiles = ours ? seen.tiles.map(t => t.code ? t : { ...t, guess: nearest(t, r.CODES) }) : plain;
     if (!tiles.length) return say("I couldn't find any tiles. Get closer, fill the photo with the rack and try again.");
-    settle(); rack = Array.from({ length: SPACES }, (_, i) => tiles[i] ? { c: tiles[i].code || tiles[i].guess, ask: !tiles[i].code } : null); show = 0; update();
-    if (tiles.length > SPACES) say(`I found ${tiles.length} tiles and kept the first 14. Photograph only your own rack.`);
-    else if (tiles.length < 13) say(`I found ${tiles.length} tile${tiles.length === 1 ? '' : 's'}. Tap a space to add any I missed.`);
+    // Called sets stay. If the photo shows them as well, those tiles aren't counted twice.
+    const down = rack.filter(t => t && t.set), room = SPACES - down.length, seenNow = tiles.map(t => ({ c: t.code || t.guess, ask: !t.code }));
+    if (seenNow.length > room) { const rest = [...seenNow]; if (down.every(d => { const i = rest.findIndex(t => t.c === d.c); if (i < 0) return false; rest.splice(i, 1); return true; })) seenNow.splice(0, seenNow.length, ...rest); }
+    settle(); rack = [...down, ...Array.from({ length: room }, (_, i) => seenNow[i] || null)]; show = 0; update();
+    if (seenNow.length > room) say(`I found ${tiles.length} tiles and kept the first ${room}. Photograph only your own rack.`);
+    else if (seenNow.length < room - 1) say(`I found ${tiles.length} tile${tiles.length === 1 ? '' : 's'}. Tap a space to add any I missed.`);
   } catch (e) { console.error(e); $('load').hidden = true; say(`The scanner didn't work (${e.message}). You can still tap spaces to add your tiles.`); }
   finally { $('shoot').classList.remove('busy'); }
 }
