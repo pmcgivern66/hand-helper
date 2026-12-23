@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Hand helper</title>
+<meta name="claude:search" content="A phone helper for American mah jongg. A player photographs their tiles, fixes any the scanner was unsure of, and sees the two card hands they are closest to, with the tiles to keep lit in yellow. Also called a mahjong hand suggester or tile scanner.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Hand helper"><meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1715);--ink:light-dark(#13231f,#eef5f2);--quiet:light-dark(#4c605a,#a9bdb6);--mat:light-dark(#0c6656,#0a4a3f);--soft:light-dark(#e3f1ed,#17302a);--red:light-dark(#c22a1c,#d8402f);--line:light-dark(#b9d3cb,#31524a);--lit:#ffe45c;--face:#fffdf6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+button,.btn{font:inherit;font-weight:650;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:focus-visible,.btn:focus-within{outline:3px solid var(--lit);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:0 14px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#mat{background:var(--mat);color:#fff;padding:14px 0 18px}
+#mat header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
+h1{font-size:22px;line-height:1.1;margin:0}#card{font-size:15px;opacity:.9}
+#rack{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
+.tile{display:block;width:100%;aspect-ratio:3/4;padding:0;border:0;border-radius:7px;background:var(--face);box-shadow:0 2px 0 #cfc7ad,0 3px 5px #0005;position:relative}
+.tile svg{display:block;width:100%;height:100%}
+.tile.lit{background:var(--lit);box-shadow:0 2px 0 #d1ad1b,0 3px 5px #0005}
+.tile.ask{outline:3px dashed #ff8a75;outline-offset:-3px}
+.tile.ask::after{content:"?";position:absolute;right:-4px;top:-6px;width:22px;height:22px;border-radius:50%;background:var(--red);color:#fff;font:700 15px/22px system-ui;text-align:center}
+.tile.none{background:#fff2;box-shadow:none;border:2px dashed #fff8;color:#fff;font-size:22px}
+#say{min-height:24px;margin:12px 0;font-size:16px}
+.acts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.btn{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;min-height:54px;padding:0 18px;border:0;border-radius:14px;background:#fff;color:#0a4a3f}
+.btn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
+.btn.busy{opacity:.6;pointer-events:none}.btn svg{width:24px;height:24px;flex:none}
+.ghost{min-height:54px;padding:0 16px;border:2px solid #fff9;border-radius:14px;background:none;color:#fff}
+progress{width:100%;height:8px;display:block;margin-bottom:12px;accent-color:var(--lit)}
+</style>
+<section id="mat"><div class="wrap">
+<header><h1>Hand helper</h1><span id="card"></span></header>
+<ul id="rack" aria-label="Your tiles"></ul>
+<p id="say" aria-live="polite">Take a photo of your tiles, or tap a space to add one.</p>
+<progress id="load" max="1" value="0" hidden aria-label="Loading the tile scanner"></progress>
+<div class="acts"><label class="btn" id="shoot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6"/></svg><span>Scan my tiles</span><input type="file" accept="image/*" id="photo" aria-label="Scan my tiles"></label><button class="ghost" id="clear">Clear</button></div>
+</div></section>
+<style>
+#out{padding:18px 0 40px}
+#bulb{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:0 16px;border:2px solid var(--line);border-radius:14px;background:none;text-align:left}
+#bulb svg{width:28px;height:28px;flex:none}#bulb.on{background:var(--lit);border-color:var(--lit);color:#2b2300}
+.hand{display:block;width:100%;margin-top:12px;padding:14px;border:2px solid transparent;border-radius:16px;background:var(--soft);text-align:left}
+.hand .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.hand b{font-size:19px}.hand .far{font-weight:700;white-space:nowrap}
+.bar{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:3px;margin:9px 0 12px}.bar i{height:7px;border-radius:4px;background:var(--line)}.bar i.y{background:var(--red)}
+.groups{display:flex;flex-wrap:wrap;gap:9px 12px}.grp{display:flex;gap:3px}
+.grp .tile{width:33px;border-radius:5px;box-shadow:0 1px 0 #cfc7ad,0 1px 3px #0004;flex:none}.grp .tile.lit{box-shadow:0 1px 0 #d1ad1b}
+.grp .tile.miss{opacity:.38;box-shadow:none}
+.hand p{margin:11px 0 0;font-size:15px;color:var(--quiet)}
+#foot{margin-top:18px;font-size:15px;color:var(--quiet)}
+@media(max-width:374px){.grp .tile{width:29px}}
+</style>
+<section id="out" hidden><div class="wrap">
+<button id="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 15c-1.6-1.2-2.5-2.8-2.5-5a6 6 0 0 1 12 0c0 2.200-.9 3.800-2.500 5z"/></svg><span id="bulbt"></span></button>
+<div id="hands"></div>
+<p id="foot"></p>
+</div></section>
+<style>
+dialog{width:100%;max-width:560px;margin:auto auto 0;padding:16px 12px calc(18px + env(safe-area-inset-bottom));border:0;border-radius:20px 20px 0 0;background:var(--mat);color:#fff;max-height:92vh;overflow:auto}
+dialog::backdrop{background:#000a}
+dialog h2{font-size:20px;margin:0}.dh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 4px 12px}
+.pick{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;margin-bottom:10px}
+.pick.big{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 10px}.pick.big span{display:block;text-align:center;font-size:13px;margin-top:5px}.pick.big .tile{width:44px;margin:0 auto}
+.pick .now{outline:3px solid var(--lit);outline-offset:1px}
+.tip{margin:4px 4px 14px;font-size:15px}
+#yes{width:100%;min-height:52px;margin-bottom:14px;border:0;border-radius:14px;background:var(--lit);color:#2b2300}
+#x{border:0;background:#fff2;color:#fff;border-radius:12px;min-height:44px;padding:0 16px}#drop{width:100%;margin-top:4px}
+</style>
+<dialog id="ed" aria-labelledby="edt"><div class="dh"><h2 id="edt">Which tile is this?</h2><button id="x">Close</button></div>
+<button id="yes" hidden></button><div id="picks"></div><button class="ghost" id="drop">Remove this tile</button></dialog>
+<script type="module" src="app.js"></script>
+</body></html>
