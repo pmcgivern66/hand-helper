@@ -56,7 +56,7 @@ function draw() {
 function check() {   // the message under the rack
   const C = codes().filter(Boolean), ask = rack.filter(t => t && t.ask).length, n = {}; C.forEach(c => { n[c] = (n[c] || 0) + 1; });
   const over = Object.keys(n).find(c => n[c] > (c === 'F' || c === 'J' ? 8 : 4) + (c === 'J' ? 2 : 0));
-  say(!C.length ? 'Take a photo of your tiles, or tap a space to add one.' : over ? `There are ${n[over]} of the ${nameOf(over)}, which is too many. Tap one to fix it.` : ask ? `Check the ${ask === 1 ? 'tile' : `${ask} tiles`} marked with a question mark.` : C.length < 13 ? `${C.length} tiles so far. Tap a space to add more.` : 'Tap any tile to change it.');
+  say(!C.length ? 'Take a photo of your tiles, or tap a space to add one.' : over ? `There are ${n[over]} of the ${nameOf(over)}, which is too many. Tap one to fix it.` : ask ? `Check the ${ask === 1 ? 'tile' : `${ask} tiles`} marked with a question mark.` : C.length < 13 ? `${C.length} tile${C.length === 1 ? '' : 's'} so far. Tap a space to add more.` : 'Tap any tile to change it.');
 }
 const update = () => { draw(); check(); };
 
@@ -99,11 +99,15 @@ async function big([file, size, sum]) {   // from this phone if it has it, else 
   const hit = box && await box.match('./' + file).catch(() => null); let b;
   if (hit) { b = await hit.arrayBuffer(); got += size; }
   else {
-    // The biggest file has a zipped copy, a quarter of the size, for phones that can unzip it
-    let r = null; const zip = file.endsWith('.wasm') && 'DecompressionStream' in self; if (zip) { r = await fetch('./' + file + '.gz').catch(() => null); if (r && r.ok) r = new Response(r.body.pipeThrough(new DecompressionStream('gzip'))); }
-    if (!r || !r.ok) r = await fetch('./' + file); if (!r.ok) throw new Error(`${file} (${r.status})`);
-    const parts = [], rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').value = got / TOTAL; }
-    b = await new Blob(parts).arrayBuffer();
+    const pull = async zip => {
+      let r = await fetch('./' + file + (zip ? '.gz' : '')); if (!r.ok) throw new Error(`${file} (${r.status})`);
+      if (zip) r = new Response(r.body.pipeThrough(new DecompressionStream('gzip')));
+      const parts = [], rd = r.body.getReader(); let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; got += value.length; $('load').value = got / TOTAL; }
+      if (zip && n !== size) { got -= n; throw new Error(file + ' did not unzip'); }
+      return new Blob(parts).arrayBuffer();
+    };
+    // The biggest file has a zipped copy, a quarter of the size. If a phone can't unzip it, get the plain one.
+    b = file.endsWith('.wasm') && 'DecompressionStream' in self ? await pull(true).catch(() => pull(false)) : await pull(false);
   }
   if (b.byteLength !== size || (sum && await hex(b) !== sum)) { if (box) await box.delete('./' + file).catch(() => {}); throw new Error(file + ' is damaged'); }
   if (box && !hit) await box.put('./' + file, new Response(b.slice(0))).catch(() => {});
@@ -137,7 +141,7 @@ async function scan(file) {
     if (!tiles.length) return say("I couldn't find any tiles. Get closer, fill the photo with the rack and try again.");
     settle(); rack = Array.from({ length: SPACES }, (_, i) => tiles[i] ? { c: tiles[i].code || tiles[i].guess, ask: !tiles[i].code } : null); show = 0; update();
     if (tiles.length > SPACES) say(`I found ${tiles.length} tiles and kept the first 14. Photograph only your own rack.`);
-    else if (tiles.length < 13) say(`I found ${tiles.length} tiles. Tap a space to add any I missed.`);
+    else if (tiles.length < 13) say(`I found ${tiles.length} tile${tiles.length === 1 ? '' : 's'}. Tap a space to add any I missed.`);
   } catch (e) { console.error(e); $('load').hidden = true; say(`The scanner didn't work (${e.message}). You can still tap spaces to add your tiles.`); }
   finally { $('shoot').classList.remove('busy'); }
 }
@@ -146,4 +150,4 @@ $('photo').addEventListener('change', e => { const f = e.target.files[0]; e.targ
 /* ---------- Go ---------- */
 update();
 openCard().then(c => { hands = loadCard(c); card = c; $('card').textContent = c.name; update(); }, e => { $('card').textContent = 'No card'; say(e.message === 'no key' ? 'Open the full link you were sent, so the app can unlock the card.' : "The card couldn't be unlocked. Open the full link you were sent again."); });
-ready().catch(e => console.warn('Scanner not ready yet:', e.message));   // fetch it early, so the first scan is quick
+ready().then(() => $('photo').setAttribute('aria-label', 'Scan my tiles, scanner ready')).catch(e => console.warn('Scanner not ready yet:', e.message));   // fetch it early, so the first scan is quick
