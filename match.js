@@ -121,3 +121,23 @@ export function keepers(s, rack) {
   const need = {}; s.exact.forEach(([t], i) => { if (!s.called[i]) need[t] = (need[t] || 0) + s.got[i]; }); need.J = s.jokers - s.called.reduce((n, c) => n + (c ? c.j : 0), 0);
   return rack.map(t => { if (!t || !need[t]) return false; need[t]--; return true; });
 }
+
+// What happens to called sets when a new photo comes in. down: the called tiles as { c, set }. seen: the tiles in the photo as { c, ask }.
+// They stay for the whole game, and if the photo shows them too, they aren't counted twice. A joker in a set may have been swapped for
+// the real tile since the last photo, by anyone, so a real tile always counts as that joker, and the set is updated to what the photo shows.
+// With sets called, a player can't hold a full rack besides, so a full rack that doesn't show them is the start of a new game and
+// they go, without any fuss. One tile may have been misread, so more than one has to be missing.
+export function carry(down, seen, spaces = 14) {
+  if (!down.length || seen.length <= spaces - down.length) return { down, loose: seen };
+  const loose = [...seen], now = []; let missing = 0;
+  const take = c => { const i = loose.findIndex(t => t.c === c); if (i < 0) return false; loose.splice(i, 1); return true; };
+  for (const id of [...new Set(down.map(t => t.set))]) {
+    const set = down.filter(t => t.set === id), tile = (set.find(t => t.c !== 'J') || set[0]).c, got = [];
+    for (let k = 0; k < set.length; k++) if (take(tile)) got.push(tile);   // real tiles first: with a real one to hand, a joker gets swapped out
+    while (got.length < set.length && take('J')) got.push('J');
+    missing += set.length - got.length;
+    now.push(...(got.length === set.length ? got.map(c => ({ c, ask: false, set: id })) : set));
+  }
+  if (missing > 1 && seen.length > spaces - 2) return { down: [], loose: seen };
+  return { down: now, loose };
+}

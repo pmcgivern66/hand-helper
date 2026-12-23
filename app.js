@@ -1,4 +1,4 @@
-import { loadCard, suggest, keepers, ALL_TILES } from './match.js';
+import { loadCard, suggest, keepers, carry, ALL_TILES } from './match.js';
 
 const $ = id => document.getElementById(id), SPACES = 14;
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private browsing: nothing is remembered */ } } };
@@ -32,7 +32,7 @@ let rack = Array(SPACES).fill(null), show = 0, hands = [], card = null, found = 
 try { const r = JSON.parse(store.get('rack')); if (Array.isArray(r) && r.length === SPACES) rack = r.map(t => t && ALL_TILES.includes(t.c) ? { c: t.c, ask: !!t.ask, ...(t.set ? { set: t.set } : {}) } : null); } catch { /* start empty */ }
 const say = t => { $('say').textContent = t; };
 const codes = () => rack.map(t => t && t.c);
-// Called sets sit at the front of the rack and stay there until Clear. What the player hasn't marked, the app doesn't know about, on purpose.
+// Called sets sit at the front of the rack and stay there until New game. What the player hasn't marked, the app doesn't know about, on purpose.
 let choosing = null;   // while marking a called set: the places tapped so far
 const loose = () => rack.map(t => t && !t.set ? t.c : null);
 const setOf = tiles => { const real = tiles.filter(c => c !== 'J'); return tiles.length > 2 && tiles.length < 7 && real.length && real.every(c => c === real[0]) ? { t: real[0], n: tiles.length, j: tiles.length - real.length } : null; };
@@ -88,8 +88,8 @@ $('cancel').addEventListener('click', () => { choosing = null; update(); });
 $('done').addEventListener('click', () => { const id = Math.max(0, ...rack.map(t => t && t.set || 0)) + 1; choosing.forEach(i => { rack[i] = { c: rack[i].c, ask: false, set: id }; }); choosing = null; show = 0; front(); update(); });
 $('uncall').addEventListener('click', () => { const id = rack[editing].set; rack = rack.map(t => t && t.set === id ? { c: t.c, ask: false } : t); show = 0; front(); $('ed').close(); update(); });
 let undo = null;
-$('clear').addEventListener('click', () => { if (undo) { rack = undo; undo = null; $('clear').textContent = 'Clear'; return update(); } undo = rack; rack = Array(SPACES).fill(null); update(); $('clear').disabled = false; $('clear').textContent = 'Undo'; });
-const settle = () => { undo = null; $('clear').textContent = 'Clear'; };
+$('clear').addEventListener('click', () => { if (undo) { rack = undo; undo = null; $('clear').textContent = 'New game'; return update(); } undo = rack; rack = Array(SPACES).fill(null); update(); $('clear').disabled = false; $('clear').textContent = 'Undo'; });
+const settle = () => { undo = null; $('clear').textContent = 'New game'; };
 $('picks').addEventListener('click', settle);
 $('bulb').addEventListener('click', () => { show = show >= found.length ? 0 : show + 1; draw(); });
 
@@ -153,9 +153,7 @@ async function scan(file) {
     const plain = r.decide(seen.tiles, null).tiles, named = T => T.filter(t => t.code).length, ours = named(seen.tiles) >= named(plain);
     const tiles = ours ? seen.tiles.map(t => t.code ? t : { ...t, guess: nearest(t, r.CODES) }) : plain;
     if (!tiles.length) return say("I couldn't find any tiles. Get closer, fill the photo with the rack and try again.");
-    // Called sets stay. If the photo shows them as well, those tiles aren't counted twice.
-    const down = rack.filter(t => t && t.set), room = SPACES - down.length, seenNow = tiles.map(t => ({ c: t.code || t.guess, ask: !t.code }));
-    if (seenNow.length > room) { const rest = [...seenNow]; if (down.every(d => { const i = rest.findIndex(t => t.c === d.c); if (i < 0) return false; rest.splice(i, 1); return true; })) seenNow.splice(0, seenNow.length, ...rest); }
+    const { down, loose: seenNow } = carry(rack.filter(t => t && t.set), tiles.map(t => ({ c: t.code || t.guess, ask: !t.code })), SPACES), room = SPACES - down.length;
     settle(); rack = [...down, ...Array.from({ length: room }, (_, i) => seenNow[i] || null)]; show = 0; update();
     if (seenNow.length > room) say(`I found ${tiles.length} tiles and kept the first ${room}. Photograph only your own rack.`);
     else if (seenNow.length < room - 1) say(`I found ${tiles.length} tile${tiles.length === 1 ? '' : 's'}. Tap a space to add any I missed.`);
