@@ -80,18 +80,23 @@ export function fill(exact, rack, sets = []) {
   const hard = exact.reduce((s, [, n], i) => s + (n < 3 ? got[i] : 0), 0);            // tiles held that a joker could never replace
   const started = exact.filter((_, i) => got[i] > 0).length;                          // groups with at least one real tile in them
   const stuck = exact.reduce((s, [, n], i) => s + (n < 3 ? n - got[i] : 0), 0);       // tiles still needed that a joker can't replace
-  const ready = exact.filter(([, n], i) => n > 2 && got[i] + jok[i] >= n - 1).length;   // big groups done, or one discard away
-  const pairs = exact.filter(([, n], i) => n === 2 && got[i] === 2).length;           // finished pairs
-  return { score: natural + used, natural, jokers: used, hard, stuck, started, ready, pairs, got, jok, called };
+  const ready = exact.filter(([, n], i) => n > 2 && got[i] >= n - 1).length;            // big groups one discard away on real tiles alone
+  const done = exact.filter(([, n], i) => n > 2 && got[i] + jok[i] === n).length;        // big groups finished, jokers included
+  const pairs = exact.filter(([, n], i) => (n === 2 || n === 3) && got[i] >= 2).length;   // real pairs in use: a finished pair, or two of a set of three
+  // There are only four of each tile, so a group of five or six can't be finished without jokers. This is how many are still missing.
+  const want = exact.reduce((s, [t, n], i) => s + (!called[i] && t !== 'F' ? Math.max(0, n - 4) : 0), 0), have2 = jok.reduce((s, k, i) => s + (called[i] ? 0 : k), 0);
+  const short = Math.max(0, want - have2);
+  return { score: natural + used, natural, jokers: used, hard, stuck, short, started, done, ready, pairs, got, jok, called };
 }
 
 // How close a hand really is: one for each tile it has, less one for each tile it still needs that a joker can't replace. That is
-// how Real Mah Jongg appears to score them: its picks fit it on all ten hands compared on December 22, 2026, and lighter or heavier
+// how Real Mah Jongg appears to score them: its picks fit it on all 17 hands compared on December 22, 2026, and lighter or heavier
 // penalties don't. A concealed hand loses another half, since discards can't be called; that half is our own judgment.
-// Hands that are equally close go by the big groups one discard away, then finished pairs, then tiles held. After that the site
-// seems to have no fixed order, so this leans to the suit there is more of, then to numbers nearer the middle.
-const reach = (f, h) => f.score - f.stuck - (h.closed ? .5 : 0);
-const better = (a, b) => b.reach - a.reach || b.ready - a.ready || b.pairs - a.pairs || b.score - a.score || b.lean - a.lean || a.edge - b.edge;
+// It also passes over Quints that tie on tiles, so each joker a quint must have and doesn't also costs one.
+// Hands that are equally close go by finished big groups, then real pairs in use (a finished pair, or two of a set of three), then big groups one
+// discard away without a joker, then tiles held. After that the site seems to have no fixed order, so this leans to the suit there is more of, then to numbers nearer the middle.
+const reach = (f, h) => f.score - f.stuck - f.short - (h.closed ? .5 : 0);
+const better = (a, b) => b.reach - a.reach || b.done - a.done || b.pairs - a.pairs || b.ready - a.ready || b.score - a.score || b.lean - a.lean || a.edge - b.edge;
 const edgeOf = (exact, got) => exact.reduce((s, [t], i) => s + (/^\d/.test(t) ? got[i] * Math.abs(Number(t[0]) - 5) : 0), 0);
 const leanOf = (exact, got, suits) => exact.reduce((s, [t], i) => s + (/^\d/.test(t) ? got[i] * suits[t[1]] : 0), 0);
 // The nearest approaches. Two can come from the same line of the card if they keep different tiles, as on Real Mah Jongg.
